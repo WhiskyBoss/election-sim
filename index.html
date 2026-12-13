@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>選舉制度模擬｜同一批選民、不同制度</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--ink:#e2e8f0;--mut:#94a3b8;--acc:#a78bfa;--line:#334155}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header,main,footer{max-width:1100px;margin:auto;padding:16px}h1{font-size:1.7rem;margin:.2em 0}h2{font-size:1.2rem;color:var(--acc)}
+.sub{color:var(--mut)}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+label{display:block;font-size:.85rem;color:var(--mut)}input,select{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b1220;color:var(--ink);font-size:1rem}
+button{background:var(--acc);color:#2e1065;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;margin:6px 6px 6px 0}
+button.alt{background:#334155;color:var(--ink)}button.on{outline:3px solid #fff3}
+table{border-collapse:collapse;width:100%;font-size:.85rem;display:block;overflow-x:auto}th,td{border:1px solid var(--line);padding:5px 8px;text-align:center;white-space:nowrap}th{background:#0b1220}
+canvas{width:100%;max-width:560px;aspect-ratio:1;background:#0b1220;border-radius:10px;display:block}
+.bar{display:flex;align-items:center;gap:8px;margin:4px 0}.bar .nm{width:120px;font-size:.85rem}.bar .tr{flex:1;background:#0b1220;height:16px;border-radius:6px;overflow:hidden}.bar .fl{height:100%}
+footer{color:var(--mut);font-size:.85rem;border-top:1px solid var(--line)}
+@media(max-width:560px){h1{font-size:1.35rem}.bar .nm{width:90px}}
+</style>
+</head>
+<body>
+<header>
+<h1>🗳️ 選舉制度模擬</h1>
+<p class="sub">同一批選民、同樣的偏好，換個計票制度，國會組成可能完全不同。比較單一選區相對多數（FPTP）、比例代表（D'Hondt／Sainte-Laguë）、排序複選（IRV/RCV）、贊成投票與 Borda 計分。</p>
+</header>
+<main>
+<section class="card">
+<h2>⚙️ 選民與選區設定</h2>
+<div class="grid">
+<label>政黨數（2–6）<input id="partyIn" type="number" min="2" max="6" value="4"></label>
+<label>選民人數<input id="voterIn" type="number" min="200" max="20000" step="100" value="4000"></label>
+<label>選區數（＝總席次）<input id="districtIn" type="number" min="5" max="100" value="25"></label>
+<label>選民分布<select id="distSel">
+<option value="normal">常態集中（中間選民多）</option>
+<option value="polarized">兩極分化</option>
+<option value="uniform">均勻分布</option>
+<option value="clusters">多群集（各黨基本盤）</option>
+</select></label>
+<label>隨機種子<input id="seedIn" type="number" value="11"></label>
+</div>
+<button id="btnGen">🎲 重新產生選民並計票</button>
+<p class="sub">每位選民在二維意識形態空間（經濟 × 社會議題）有一個位置，依與各黨的距離排出完整偏好序。地圖上每個格子是一個選區，顏色＝該區 FPTP 勝者，圓點＝選民（依第一偏好著色，抽樣顯示）。</p>
+<canvas id="mapCanvas" width="700" height="700" aria-label="選區地圖"></canvas>
+<div id="partyLegend"></div>
+</section>
+
+<section class="card">
+<h2>📊 各制度結果比較（同一批選民）</h2>
+<div id="resultBox"></div>
+<p class="sub">Gallagher 不比例指數：得票率與席次率差距的綜合指標（百分點），越低越比例。有效政黨數 ENP = 1/Σ p²。廢票（FPTP）＝投給落選者＋勝者超出第二名所需的票。</p>
+<h3>得票率 vs FPTP 席次率</h3>
+<div id="shareBox"></div>
+</section>
+
+<section class="card">
+<h2>✂️ 傑利蠑螈（Gerrymandering）示範</h2>
+<p>選民不變，只重劃選區：<b>打包（packing）</b>把對手支持者塞進少數選區讓他們「贏太多」；<b>切割（cracking）</b>把對手支持者分散到各區讓他們「處處輸一點」。兩者都能扭曲席次。</p>
+<button id="btnFair" class="alt">🗺️ 公平劃分（地理格網）</button>
+<button id="btnPacked" class="alt">📦 打包式劃分</button>
+<button id="btnCracked" class="alt">🔪 切割式劃分</button>
+<p id="gerryMsg" role="status"></p>
+</section>
+
+<section class="card">
+<h2>📖 制度小辭典</h2>
+<ul>
+<li><b>FPTP</b>：每區得票最高者全拿一席。簡單、代表性在地，但小黨常被擠壓、廢票多。</li>
+<li><b>比例代表（PR）</b>：依全國得票比例分席。D'Hondt 除數 1,2,3…略偏袒大黨；Sainte-Laguë 除數 1,3,5…對小黨較友善。</li>
+<li><b>IRV/RCV</b>：逐輪淘汰最低票者並轉移其選票，直到有人過半。減少「棄保」壓力。</li>
+<li><b>贊成投票</b>：可投給所有可接受的候選人，得贊成最多者勝。</li>
+<li><b>Borda 計分</b>：依排名給分（第一名 n−1 分…），選出「整體最不被討厭」者。</li>
+</ul>
+</section>
+</main>
+<footer><p>免責聲明：本網站為教育用途的模擬，選民與政黨皆為虛構生成、偏好模型大幅簡化，不代表任何真實選舉的預測或評論。</p></footer>
+<script>
+"use strict";
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const PARTY_DEFS=[
+ {name:"藍黨",color:"#38bdf8",x:0.72,y:0.35},
+ {name:"綠黨",color:"#4ade80",x:0.30,y:0.68},
+ {name:"紅黨",color:"#f87171",x:0.25,y:0.28},
+ {name:"金黨",color:"#facc15",x:0.62,y:0.78},
+ {name:"紫黨",color:"#c084fc",x:0.48,y:0.50},
+ {name:"橘黨",color:"#fb923c",x:0.85,y:0.82}
+];
+function gauss(rng){let u=0,v=0;while(!u)u=rng();while(!v)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+const clamp01=v=>Math.max(0.01,Math.min(0.99,v));
+function gridDims(districts){
+ let cols=Math.ceil(Math.sqrt(districts)),rows=Math.ceil(districts/cols);
+ return{cols,rows};
+}
+function districtOf(x,y,districts){
+ const{cols,rows}=gridDims(districts);
+ const c=Math.min(cols-1,Math.floor(x*cols)),r=Math.min(rows-1,Math.floor(y*rows));
+ return Math.min(districts-1,r*cols+c);
+}
+function generateElectorate(opts){
+ opts=opts||{};
+ const nParties=Math.max(2,Math.min(6,opts.parties||4));
+ const nVoters=opts.voters||4000,districts=opts.districts||25;
+ const distribution=opts.distribution||"normal";
+ const rng=mulberry32(opts.seed==null?11:opts.seed);
+ const parties=PARTY_DEFS.slice(0,nParties).map(p=>({...p}));
+ const voters=[];
+ for(let i=0;i<nVoters;i++){
+  let x,y;
+  if(distribution==="uniform"){x=rng();y=rng()}
+  else if(distribution==="polarized"){
+   const c=rng()<0.5?{x:0.25,y:0.35}:{x:0.75,y:0.65};
+   x=clamp01(c.x+gauss(rng)*0.13);y=clamp01(c.y+gauss(rng)*0.13);
+  }else if(distribution==="clusters"){
+   const p=parties[Math.floor(rng()*nParties)];
+   x=clamp01(p.x+gauss(rng)*0.14);y=clamp01(p.y+gauss(rng)*0.14);
+  }else{x=clamp01(0.5+gauss(rng)*0.2);y=clamp01(0.5+gauss(rng)*0.2)}
+  const ranking=parties.map((p,idx)=>({idx,d:(p.x-x)**2+(p.y-y)**2}))
+    .sort((a,b)=>a.d-b.d).map(o=>o.idx);
+  voters.push({x,y,district:districtOf(x,y,districts),ranking,first:ranking[0]});
+ }
+ return{voters,parties,districts,distribution};
+}
+function firstPrefVotes(voters,nParties){
+ const v=Array(nParties).fill(0);voters.forEach(vt=>v[vt.first]++);return v;
+}
+function allocatePR(votes,seats,method){
+ const alloc=Array(votes.length).fill(0);
+ const divisor=k=>method==="sainte-lague"?(2*k+1):(k+1); // k = seats already won
+ for(let s=0;s<seats;s++){
+  let best=-1,bestQ=-1;
+  votes.forEach((v,i)=>{const q=v/divisor(alloc[i]);if(q>bestQ){bestQ=q;best=i}});
+  if(best<0)break;alloc[best]++;
+ }
+ return alloc;
+}
+function pluralityWinner(counts){let b=0;counts.forEach((c,i)=>{if(c>counts[b])b=i});return b}
+function irvWinner(ballots,nParties){
+ // ballots: array of rankings (arrays of party indices)
+ const alive=new Set(Array.from({length:nParties},(_,i)=>i));
+ const eliminationOrder=[],rounds=[];
+ while(alive.size>1){
+  const counts=Array(nParties).fill(0);let active=0;
+  ballots.forEach(r=>{const c=r.find(p=>alive.has(p));if(c!=null){counts[c]++;active++}});
+  rounds.push({counts:counts.slice(),alive:[...alive]});
+  const top=pluralityWinner(counts);
+  if(counts[top]>active/2)return{winner:top,eliminationOrder,rounds};
+  let worst=-1;alive.forEach(i=>{if(worst<0||counts[i]<counts[worst])worst=i});
+  alive.delete(worst);eliminationOrder.push(worst);
+ }
+ return{winner:[...alive][0],eliminationOrder,rounds};
+}
+function gallagher(voteShares,seatShares){ // shares in percent
+ let s=0;voteShares.forEach((v,i)=>{const d=v-(seatShares[i]||0);s+=d*d});
+ return Math.sqrt(0.5*s);
+}
+function effectiveParties(shares){ // shares as fractions
+ const s=shares.reduce((a,p)=>a+p*p,0);return s>0?1/s:0;
+}
+function districtVoters(voters,districts){
+ const ds=Array.from({length:districts},()=>[]);
+ voters.forEach(v=>ds[v.district].push(v));return ds;
+}
+function fptp(voters,nParties,districts){
+ const seats=Array(nParties).fill(0),winners=[];let wasted=0;
+ districtVoters(voters,districts).forEach(dv=>{
+  if(!dv.length){winners.push(-1);return}
+  const counts=firstPrefVotes(dv,nParties),w=pluralityWinner(counts);
+  seats[w]++;winners.push(w);
+  const sorted=counts.slice().sort((a,b)=>b-a);
+  const runnerUp=sorted[1]||0;
+  wasted+=(dv.length-counts[w])+(counts[w]-runnerUp-1>0?counts[w]-runnerUp-1:0);
+ });
+ return{seats,winners,wasted,wastedShare:voters.length?wasted/voters.length:0};
+}
+function perDistrictSystem(voters,nParties,districts,scoreFn){
+ const seats=Array(nParties).fill(0),winners=[];
+ districtVoters(voters,districts).forEach(dv=>{
+  if(!dv.length){winners.push(-1);return}
+  const scores=scoreFn(dv,nParties),w=pluralityWinner(scores);
+  seats[w]++;winners.push(w);
+ });
+ return{seats,winners};
+}
+function approvalScores(dv,nParties,threshold){
+ threshold=threshold==null?2:threshold; // approve top-`threshold` choices
+ const s=Array(nParties).fill(0);
+ dv.forEach(v=>v.ranking.slice(0,threshold).forEach(p=>s[p]++));return s;
+}
+function bordaScores(dv,nParties){
+ const s=Array(nParties).fill(0);
+ dv.forEach(v=>v.ranking.forEach((p,r)=>s[p]+=nParties-1-r));return s;
+}
+function runAllSystems(elec){
+ const{voters,parties,districts}=elec,n=parties.length,seatsTotal=districts;
+ const votes=firstPrefVotes(voters,n);
+ const voteShares=votes.map(v=>100*v/voters.length);
+ const systems={};
+ const add=(key,name,res)=>{
+  const seatShares=res.seats.map(s=>100*s/seatsTotal);
+  systems[key]={name,seats:res.seats,seatShares,winners:res.winners||null,
+   gallagher:gallagher(voteShares,seatShares),
+   enpSeats:effectiveParties(res.seats.map(s=>s/seatsTotal)),
+   wastedShare:res.wastedShare==null?null:res.wastedShare};
+ };
+ add("fptp","FPTP 單一選區",fptp(voters,n,districts));
+ add("dhondt","比例代表 D'Hondt",{seats:allocatePR(votes,seatsTotal,"dhondt")});
+ add("sainte","比例代表 Sainte-Laguë",{seats:allocatePR(votes,seatsTotal,"sainte-lague")});
+ add("irv","IRV 排序複選（各區）",perDistrictSystem(voters,n,districts,dv=>{
+   const w=irvWinner(dv.map(v=>v.ranking),n).winner;
+   const s=Array(n).fill(0);s[w]=1;return s;
+ }));
+ add("approval","贊成投票（各區）",perDistrictSystem(voters,n,districts,dv=>approvalScores(dv,n)));
+ add("borda","Borda 計分（各區）",perDistrictSystem(voters,n,districts,dv=>bordaScores(dv,n)));
+ return{votes,voteShares,enpVotes:effectiveParties(votes.map(v=>v/voters.length)),systems,seatsTotal};
+}
+// Gerrymandering: reassign districts, keeping voter preferences.
+// mode "packed": sort by first preference then chunk -> minority packed into few districts.
+// mode "cracked": snake-deal sorted voters across districts -> minority spread thin everywhere.
+// mode "fair": geographic grid.
+function gerrymander(elec,mode){
+ const{voters,parties,districts}=elec;
+ const copy=voters.map(v=>({...v}));
+ if(mode==="fair"){
+  copy.forEach(v=>v.district=districtOf(v.x,v.y,districts));
+ }else{
+  const sorted=copy.slice().sort((a,b)=>a.first-b.first||a.x-b.x);
+  const per=Math.ceil(sorted.length/districts);
+  if(mode==="packed"){
+   sorted.forEach((v,i)=>v.district=Math.min(districts-1,Math.floor(i/per)));
+  }else if(mode==="cracked"){
+   sorted.forEach((v,i)=>{
+    const round=Math.floor(i/districts),pos=i%districts;
+    v.district=round%2?districts-1-pos:pos; // snake draft
+   });
+  }
+ }
+ return{voters:copy,parties,districts,distribution:elec.distribution,mode};
+}
+// ---- UI ----
+const $=id=>document.getElementById(id);
+let elec=null,currentMode="fair";
+function generate(){
+ elec=generateElectorate({parties:+$("partyIn").value||4,voters:+$("voterIn").value||4000,
+  districts:+$("districtIn").value||25,distribution:$("distSel").value,seed:+$("seedIn").value||11});
+ currentMode="fair";renderAll();
+}
+function renderAll(){
+ const res=runAllSystems(elec);
+ drawMap(res.systems.fptp.winners);
+ $("partyLegend").innerHTML=elec.parties.map((p,i)=>
+  '<span style="color:'+p.color+'">■</span> '+p.name+' 得票 '+(res.voteShares[i]).toFixed(1)+'%　').join("")+
+  '<span class="sub">有效政黨數（得票）'+res.enpVotes.toFixed(2)+'</span>';
+ let h='<table><tr><th>制度</th>'+elec.parties.map(p=>'<th>'+p.name+'</th>').join("")+
+  '<th>Gallagher 指數</th><th>有效政黨數（席次）</th><th>廢票率</th></tr>';
+ Object.values(res.systems).forEach(s=>{
+  h+='<tr><td>'+s.name+'</td>'+s.seats.map(v=>'<td><b>'+v+'</b></td>').join("")+
+   '<td>'+s.gallagher.toFixed(2)+'</td><td>'+s.enpSeats.toFixed(2)+'</td><td>'+
+   (s.wastedShare==null?"—":(100*s.wastedShare).toFixed(1)+"%")+'</td></tr>';
+ });
+ $("resultBox").innerHTML=h+'</table><p class="sub">總席次 '+res.seatsTotal+' 席；得票數：'+res.votes.join(" / ")+'</p>';
+ $("shareBox").innerHTML=elec.parties.map((p,i)=>
+  '<div class="bar"><span class="nm">'+p.name+' 得票</span><span class="tr"><span class="fl" style="display:block;width:'+res.voteShares[i]+'%;background:'+p.color+'"></span></span><span>'+res.voteShares[i].toFixed(1)+'%</span></div>'+
+  '<div class="bar"><span class="nm">　FPTP 席次</span><span class="tr"><span class="fl" style="display:block;width:'+res.systems.fptp.seatShares[i]+'%;background:'+p.color+';opacity:.45"></span></span><span>'+res.systems.fptp.seatShares[i].toFixed(1)+'%</span></div>'
+ ).join("");
+ return res;
+}
+function drawMap(winners){
+ const c=$("mapCanvas");if(!c||!c.getContext)return;const ctx=c.getContext("2d");if(!ctx)return;
+ const W=c.width,H=c.height;ctx.clearRect(0,0,W,H);
+ const{cols,rows}=gridDims(elec.districts),cw=W/cols,ch=H/rows;
+ for(let d=0;d<elec.districts;d++){
+  const col=d%cols,row=Math.floor(d/cols),w=winners[d];
+  ctx.fillStyle=w>=0?elec.parties[w].color:"#334155";ctx.globalAlpha=0.35;
+  ctx.fillRect(col*cw,row*ch,cw,ch);ctx.globalAlpha=1;
+  ctx.strokeStyle="#0f172a";ctx.strokeRect(col*cw,row*ch,cw,ch);
+ }
+ // sample voters
+ const step=Math.max(1,Math.floor(elec.voters.length/1500));
+ for(let i=0;i<elec.voters.length;i+=step){
+  const v=elec.voters[i];ctx.fillStyle=elec.parties[v.first].color;
+  ctx.beginPath();ctx.arc(v.x*W,v.y*H,2.2,0,7);ctx.fill();
+ }
+ // party positions
+ elec.parties.forEach(p=>{
+  ctx.fillStyle="#fff";ctx.strokeStyle=p.color;ctx.lineWidth=3;
+  ctx.beginPath();ctx.arc(p.x*W,p.y*H,9,0,7);ctx.fill();ctx.stroke();
+ });
+}
+function applyGerry(mode){
+ if(!elec)generate();
+ elec=gerrymander(elec,mode);currentMode=mode;
+ const res=renderAll();
+ const f=res.systems.fptp;
+ $("gerryMsg").textContent=(mode==="fair"?"公平地理劃分":mode==="packed"?"打包式劃分":"切割式劃分")+
+  "：FPTP 席次 "+elec.parties.map((p,i)=>p.name+" "+f.seats[i]).join("、")+
+  "；Gallagher 指數 "+f.gallagher.toFixed(2)+"，廢票率 "+(100*f.wastedShare).toFixed(1)+"%。" +
+  (mode==="fair"?"":"注意：選民與得票完全沒變，變的只有選區邊界！");
+ ["btnFair","btnPacked","btnCracked"].forEach(id=>$(id).classList.remove("on"));
+ $({fair:"btnFair",packed:"btnPacked",cracked:"btnCracked"}[mode]).classList.add("on");
+ return res;
+}
+function init(){
+ $("btnGen").addEventListener("click",generate);
+ $("btnFair").addEventListener("click",()=>applyGerry("fair"));
+ $("btnPacked").addEventListener("click",()=>applyGerry("packed"));
+ $("btnCracked").addEventListener("click",()=>applyGerry("cracked"));
+ generate();
+}
+window.__app={PARTY_DEFS,generateElectorate,firstPrefVotes,allocatePR,irvWinner,gallagher,
+ effectiveParties,fptp,approvalScores,bordaScores,runAllSystems,gerrymander,districtOf,gridDims,
+ mulberry32,getElectorate:()=>elec,generate,applyGerry,renderAll};
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
+</script>
+</body>
+</html>
